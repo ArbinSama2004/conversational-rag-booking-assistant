@@ -24,3 +24,15 @@ lint:
 
 format:
 	cd backend && uv run ruff check --fix src tests && uv run ruff format src tests
+	
+reset-documents:
+	cd backend && uv run python -m app.reset --documents
+
+reset-chats:
+	cd backend && uv run python -m app.reset --chats
+
+reset-bookings:
+	cd backend && uv run python -m app.reset --bookings
+
+reset-all:
+	cd backend && uv run python -m app.reset --all
