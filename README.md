@@ -11,7 +11,7 @@ Two REST APIs built with FastAPI:
 | ----------------------------- | --------------------------------------------------- |
 | API                           | FastAPI                                             |
 | LLM                           | Ollama `qwen2.5:3b`                                 |
-| Embeddings                    | Ollama `qwen3-embedding:0.6b` (768 dimensions)      |
+| Embeddings                    | Ollama `nomic-embed-text` (768 dimensions)          |
 | Text splitting, model clients | LangChain (no chains; the RAG flow is hand-written) |
 | Vector DB                     | Qdrant                                              |
 | Chat memory                   | Redis                                               |
@@ -24,7 +24,7 @@ You need [uv](https://docs.astral.sh/uv/), Docker, [Ollama](https://ollama.com) 
 
 ```bash
 make install   # create the virtualenv and install dependencies
-make models    # pull qwen2.5:3b and qwen3-embedding:0.6b
+make models    # pull qwen2.5:3b and nomic-embed-text
 make up        # start Qdrant and Redis
 make run       # start the API on http://localhost:8000
 ```
@@ -33,7 +33,7 @@ Interactive API docs: http://localhost:8000/docs (opening http://localhost:8000/
 
 Configuration is optional. To change a default, copy `.env.example` to `.env`.
 
-The embedding model runs with a 4096-token context window (`EMBEDDING_NUM_CTX`). Left unset, `qwen3-embedding:0.6b` loads at its 32k maximum and Ollama reserves about 6 GB for it; with 4096 it needs well under 1 GB. Check with `ollama ps`. If you raise `CHUNK_SIZE` a lot, raise this too.
+The embedding model runs with a 2048-token context window (`EMBEDDING_NUM_CTX`), which keeps memory use low. If you raise `CHUNK_SIZE` a lot, raise this too.
 
 ## Try it
 
@@ -175,6 +175,6 @@ Deliberate, to keep the assignment small:
 - Booking is only considered when a message contains a word like _book_, _schedule_ or _interview_, or a booking is already in progress.
 - Bookings can be looked up and cancelled only from the `session_id` that made them, and only by `booking id N` or "my booking/interview". There is no lookup by email.
 - `MIN_SCORE` (default 0.5) is a starting guess for `nomic-embed-text`. If real questions are answered with "couldn't find anything relevant", lower it; if unrelated questions still return sources, raise it.
-- A 1.5B model can misread dates, especially relative ones ("next Friday"). That is why the user confirms the details before anything is saved. `YYYY-MM-DD` is the most reliable input.
+- A small model (`qwen2.5:3b`) can misread dates, especially relative ones ("next Friday"). That is why the user confirms the details before anything is saved. `YYYY-MM-DD` is the most reliable input.
 - Concurrent messages on the same session are not locked.
 - Tables are created with `create_all`; there are no migrations.

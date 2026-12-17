@@ -18,7 +18,7 @@ flowchart TD
     RAG --> LLM
     RAG --> VS
     VS --> Qdrant[(Qdrant)]
-    VS --> Embed["Ollama qwen3-embedding:0.6b"]
+    VS --> Embed["Ollama nomic-embed-text"]
     LLM --> Qwen["Ollama qwen2.5:3b"]
     Memory --> Redis[(Redis)]
     DocRepo --> SQLite[(SQLite)]
