@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     chunk_size: int = 800
     chunk_overlap: int = 100
     top_k: int = 4
+    # Cosine score below which a retrieved chunk is ignored. Tune against your own documents.
+    min_score: float = 0.5
     max_file_size_mb: int = 10
 
 

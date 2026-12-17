@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 
 from app.infrastructure.llm import LLM
 from app.infrastructure.redis import ChatMemory
+from app.models.booking import Booking
 from app.repositories import booking_repository
 from app.schemas.booking import BookingDraft, BookingExtraction
 
@@ -30,6 +31,21 @@ UNSUPPORTED_REQUEST = re.compile(
     re.IGNORECASE,
 )
 UNSUPPORTED_REPLY = "I can only book interviews or answer questions about your documents."
+
+# Messages about an interview that is already booked. These are checked before
+# INTERVIEW_REQUEST, because "when was my interview booked" also contains "interview" + "booked".
+_SAVED_COMMAND = r"\b(?:cancel|when|what|which|show|check|status|details?)\b"
+BOOKING_ID = re.compile(r"\bbooking\s*(?:id|no\.?|number)?\s*[:#]?\s*(\d+)\b", re.IGNORECASE)
+SAVED_COMMAND = re.compile(_SAVED_COMMAND, re.IGNORECASE)
+CANCEL_REQUEST = re.compile(r"\bcancel\b", re.IGNORECASE)
+# Anchored to a question word, so "book my interview for Friday" is still a new booking.
+BOOKING_LOOKUP = re.compile(
+    r"^\s*(?:(?:please|can you|could you|tell me)\s+)*"
+    r"(?:when|what|which|show|list|check|status|details?|do i have)\b"
+    r"[^.?!\n]*\b(?:my\s+(?:interviews?|bookings?)|booking\s*id)\b",
+    re.IGNORECASE,
+)
+MY_BOOKING = re.compile(r"\bmy\s+(?:interviews?|bookings?)\b", re.IGNORECASE)
 FIELD_CHANGE = re.compile(r"\b(?:change|update)\b.*\b(?:name|email|date|time)\b", re.IGNORECASE)
 
 # A bare number is never enough: "booking ID 3" must not count as a date or a time.
@@ -127,10 +143,6 @@ class BookingService:
         if UNSUPPORTED_REQUEST.search(message):
             return BookingReply(UNSUPPORTED_REPLY)
 
-        is_interview_request = bool(INTERVIEW_REQUEST.search(message))
-        if draft is None and not is_interview_request:
-            return None
-
         if draft is not None:
             command = message.lower().strip(" .!")
             if command in CANCEL_WORDS:
@@ -140,6 +152,14 @@ class BookingService:
                 return self._confirm(session_id, draft, now)
             if command in CONFIRM_WORDS | {"no", "n"}:
                 return BookingReply(_next_prompt(draft))
+
+        saved = self._handle_saved_booking(session_id, message, has_draft=draft is not None)
+        if saved is not None:
+            return saved
+
+        is_interview_request = bool(INTERVIEW_REQUEST.search(message))
+        if draft is None and not is_interview_request:
+            return None
 
         current = draft or BookingDraft()
         extraction = self._llm.extract(
@@ -168,6 +188,41 @@ class BookingService:
         self._memory.save_draft(session_id, updated)
         return BookingReply(" ".join([*errors, _next_prompt(updated)]))
 
+    def _handle_saved_booking(
+        self, session_id: str, message: str, *, has_draft: bool
+    ) -> BookingReply | None:
+        """Look up or cancel a booking that was already confirmed. Return None if not about one."""
+        wants_cancel = bool(CANCEL_REQUEST.search(message))
+        match = BOOKING_ID.search(message)
+        if match and SAVED_COMMAND.search(message):
+            booking_id = int(match.group(1))
+            booking = booking_repository.get_booking(self._engine, session_id, booking_id)
+            if booking is None:
+                return BookingReply(f"I couldn't find booking {booking_id} in this conversation.")
+            if wants_cancel:
+                booking_repository.delete_booking(self._engine, session_id, booking_id)
+                return BookingReply(f"Booking {booking_id} is cancelled.")
+            return BookingReply(_describe(booking), booking.id)
+
+        if wants_cancel and MY_BOOKING.search(message):
+            if has_draft:  # the draft is what the user is working on right now
+                self._memory.clear_draft(session_id)
+                return BookingReply("Okay, I cancelled the booking request.")
+            return self._booking_list(session_id, "cancel")
+        if BOOKING_LOOKUP.search(message):
+            return self._booking_list(session_id, "look up")
+        return None
+
+    def _booking_list(self, session_id: str, action: str) -> BookingReply:
+        bookings = booking_repository.list_bookings(self._engine, session_id)
+        if not bookings:
+            return BookingReply("You have no booked interviews in this conversation.")
+        lines = "\n".join(f"- {_describe(b)}" for b in bookings)
+        if action == "cancel":
+            hint = f"Say e.g. 'cancel booking {bookings[-1].id}'."
+            return BookingReply(f"Which booking should I cancel?\n{lines}\n{hint}")
+        return BookingReply(f"Your booked interviews:\n{lines}")
+
     def _confirm(self, session_id: str, draft: BookingDraft, now: dt.datetime) -> BookingReply:
         assert draft.date is not None and draft.time is not None
         if dt.datetime.combine(draft.date, draft.time) <= now:
@@ -177,6 +232,13 @@ class BookingService:
         booking_id = booking_repository.save_booking(self._engine, session_id, draft)
         self._memory.clear_draft(session_id)
         return BookingReply(f"Your interview is booked. Booking ID: {booking_id}.", booking_id)
+
+
+def _describe(booking: Booking) -> str:
+    return (
+        f"Booking ID {booking.id}: {booking.name}, {booking.date:%A, %Y-%m-%d} at "
+        f"{booking.time:%H:%M} (booked {booking.created_at:%Y-%m-%d %H:%M})"
+    )
 
 
 def _next_prompt(draft: BookingDraft) -> str:

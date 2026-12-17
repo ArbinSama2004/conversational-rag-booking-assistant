@@ -42,7 +42,7 @@ def build_container(settings: Settings) -> Container:
     chat = ChatService(
         memory,
         BookingService(llm, memory, engine),
-        RAGService(llm, vector_store, settings.top_k),
+        RAGService(llm, vector_store, settings.top_k, settings.min_score),
     )
     return Container(settings, engine, vector_store, chat)
 

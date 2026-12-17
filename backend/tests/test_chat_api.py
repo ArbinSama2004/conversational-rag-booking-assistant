@@ -271,7 +271,11 @@ def test_unsupported_requests_do_not_touch_booking(
 
 @pytest.mark.parametrize(
     "message",
-    ["What does the book say about Python?", "What is my booking ID?", "booking ID 3"],
+    [
+        "What does the book say about Python?",
+        "booking ID 3",
+        "How many interview rounds are there?",
+    ],
 )
 def test_non_interview_messages_go_to_rag(
     client: TestClient, llm: FakeLLM, memory: ChatMemory, message: str
@@ -347,6 +351,100 @@ def test_repeating_a_saved_value_stays_in_booking(client: TestClient, llm: FakeL
     start_complete_booking(client, llm)
     llm.extractions.append(BookingExtraction(intent="booking", time="14:30"))
     assert "Reply 'yes' to confirm" in say(client, "14:30").json()["answer"]
+
+
+# --- Saved bookings ---
+
+
+def book_and_confirm(client: TestClient, llm: FakeLLM) -> int:
+    start_complete_booking(client, llm)
+    booking_id = say(client, "yes").json()["booking_id"]
+    assert isinstance(booking_id, int)
+    return booking_id
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "when was my interview booked Booking ID: {id}.",
+        "What are the details of booking {id}?",
+        "show booking id {id}",
+    ],
+)
+def test_saved_booking_can_be_looked_up_by_id(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory, template: str
+) -> None:
+    booking_id = book_and_confirm(client, llm)
+    response = say(client, template.format(id=booking_id)).json()
+    assert f"Booking ID {booking_id}: Asha" in response["answer"]
+    assert response["booking_id"] == booking_id
+    assert memory.get_draft("s1") is None  # no new booking was started
+
+
+def test_saved_booking_can_be_looked_up_without_id(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory
+) -> None:
+    booking_id = book_and_confirm(client, llm)
+    answer = say(client, "when was my interview booked").json()["answer"]
+    assert f"Booking ID {booking_id}: Asha" in answer
+    assert memory.get_draft("s1") is None
+
+
+def test_lookup_with_no_bookings(client: TestClient, memory: ChatMemory) -> None:
+    assert "no booked interviews" in say(client, "What is my booking ID?").json()["answer"]
+    assert memory.get_draft("s1") is None
+
+
+def test_saved_booking_can_be_cancelled(
+    client: TestClient, llm: FakeLLM, engine: Engine, memory: ChatMemory
+) -> None:
+    booking_id = book_and_confirm(client, llm)
+    answer = say(client, f"cancel booking {booking_id}").json()["answer"]
+    assert f"Booking {booking_id} is cancelled" in answer
+    assert bookings(engine) == []
+    assert memory.get_draft("s1") is None
+
+
+def test_cancel_without_id_asks_which_booking(
+    client: TestClient, llm: FakeLLM, engine: Engine
+) -> None:
+    booking_id = book_and_confirm(client, llm)
+    answer = say(client, "cancel my interview").json()["answer"]
+    assert f"cancel booking {booking_id}" in answer
+    assert len(bookings(engine)) == 1
+
+
+def test_bookings_of_other_sessions_are_not_visible(
+    client: TestClient, llm: FakeLLM, engine: Engine
+) -> None:
+    booking_id = book_and_confirm(client, llm)
+    other = say(client, f"show booking {booking_id}", session_id="other").json()["answer"]
+    assert "couldn't find" in other
+    say(client, f"cancel booking {booking_id}", session_id="other")
+    assert len(bookings(engine)) == 1
+
+
+def test_booking_lookup_during_draft_keeps_the_draft(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory
+) -> None:
+    start_complete_booking(client, llm)
+    before = memory.get_draft("s1")
+    assert "couldn't find booking 99" in say(client, "show booking 99").json()["answer"]
+    assert memory.get_draft("s1") == before
+
+
+# --- Small talk ---
+
+
+@pytest.mark.parametrize("message", ["hello", "Hi!", "hello what can you help me with"])
+def test_greeting_and_capability_questions_do_not_use_rag(
+    client: TestClient, llm: FakeLLM, vector_store: VectorStore, message: str
+) -> None:
+    vector_store.add("doc1", "paper.pdf", ["Attention is all you need."])
+    response = say(client, message).json()
+    assert "book an interview" in response["answer"]
+    assert response["sources"] == []
+    assert llm.prompts == []
 
 
 # --- Failures ---
