@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.infrastructure.redis import ChatMemory
 from app.models.booking import Booking
 from app.repositories.vector_store import VectorStore
-from app.schemas.booking import BookingExtraction
+from app.schemas.booking import BookingDraft, BookingExtraction
+from app.services.booking import merge_extraction
 from tests.conftest import FakeLLM
 
 FUTURE = dt.date.today() + dt.timedelta(days=30)
@@ -223,8 +224,6 @@ def test_yes_on_incomplete_draft_does_not_save(
 def test_time_already_passed_is_not_saved(
     client: TestClient, engine: Engine, memory: ChatMemory
 ) -> None:
-    from app.schemas.booking import BookingDraft
-
     memory.save_draft(
         "s1",
         BookingDraft(name="A", email="a@example.com", date=dt.date(2020, 1, 1), time=dt.time(9)),
@@ -232,6 +231,122 @@ def test_time_already_passed_is_not_saved(
     response = say(client, "yes")
     assert "already passed" in response.json()["answer"]
     assert bookings(engine) == []
+
+
+# --- Intent and date/time regressions ---
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I want to book an interview",
+        "Can we schedule an interview",
+        "Please arrange an interview for me",
+        "I need an interview appointment",
+        "I'd like to get my interview scheduled",
+    ],
+)
+def test_interview_phrasings_start_a_booking(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory, message: str
+) -> None:
+    llm.extractions.append(BookingExtraction(intent="booking"))
+    assert "please provide your" in say(client, message).json()["answer"]
+    assert memory.get_draft("s1") is not None
+
+
+@pytest.mark.parametrize(
+    "message", ["Book a flight to London", "Can you book me a hotel", "Reserve a table for two"]
+)
+@pytest.mark.parametrize("active", [False, True])
+def test_unsupported_requests_do_not_touch_booking(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory, message: str, active: bool
+) -> None:
+    if active:
+        start_complete_booking(client, llm)
+    before = memory.get_draft("s1")
+    response = say(client, message)
+    assert "I can only book interviews" in response.json()["answer"]
+    assert memory.get_draft("s1") == before
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["What does the book say about Python?", "What is my booking ID?", "booking ID 3"],
+)
+def test_non_interview_messages_go_to_rag(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory, message: str
+) -> None:
+    assert "upload" in say(client, message).json()["answer"]
+    assert memory.get_draft("s1") is None
+
+
+@pytest.mark.parametrize(
+    "message", ["booking ID 3", "I have 2 questions", "the market", "I am satisfied"]
+)
+def test_unrelated_text_is_not_a_date_or_time(message: str) -> None:
+    extraction = BookingExtraction(intent="booking", date=FUTURE.isoformat(), time="15:00")
+    draft, errors = merge_extraction(BookingDraft(), extraction, message, dt.date.today())
+    assert draft == BookingDraft()
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    "message", ["2030-03-10", "10 March", "March 10th", "next Friday", "tomorrow"]
+)
+def test_real_dates_are_recognized(message: str) -> None:
+    extraction = BookingExtraction(intent="booking", date=FUTURE.isoformat())
+    draft, _ = merge_extraction(BookingDraft(), extraction, message, dt.date.today())
+    assert draft.date == FUTURE
+
+
+@pytest.mark.parametrize("message", ["15:00", "3pm", "3 p.m.", "at 3", "noon"])
+def test_real_times_are_recognized(message: str) -> None:
+    extraction = BookingExtraction(intent="booking", time="15:00")
+    draft, _ = merge_extraction(BookingDraft(), extraction, message, dt.date.today())
+    assert draft.time == dt.time(15)
+
+
+@pytest.mark.parametrize(
+    ("message", "extraction"),
+    [
+        ("Tell me about the leave policy", BookingExtraction(intent="booking")),
+        ("booking ID 3", BookingExtraction(intent="booking", date=FUTURE.isoformat())),
+        (
+            "Is the office in Kathmandu open on Friday?",
+            BookingExtraction(intent="question", name="Kathmandu", date=FUTURE.isoformat()),
+        ),
+    ],
+)
+def test_unrelated_message_during_booking_goes_to_rag_and_keeps_draft(
+    client: TestClient,
+    llm: FakeLLM,
+    memory: ChatMemory,
+    message: str,
+    extraction: BookingExtraction,
+) -> None:
+    start_complete_booking(client, llm)
+    before = memory.get_draft("s1")
+    llm.extractions.append(extraction)
+    llm.replies.append("rewritten query")  # history exists, so RAG rewrites first
+
+    assert "upload" in say(client, message).json()["answer"]
+    assert memory.get_draft("s1") == before
+
+
+def test_invalid_value_during_booking_returns_error_and_keeps_draft(
+    client: TestClient, llm: FakeLLM, memory: ChatMemory
+) -> None:
+    start_complete_booking(client, llm)
+    before = memory.get_draft("s1")
+    llm.extractions.append(BookingExtraction(intent="booking", date="2020-01-01"))
+    assert "in the past" in say(client, "change it to 2020-01-01").json()["answer"]
+    assert memory.get_draft("s1") == before
+
+
+def test_repeating_a_saved_value_stays_in_booking(client: TestClient, llm: FakeLLM) -> None:
+    start_complete_booking(client, llm)
+    llm.extractions.append(BookingExtraction(intent="booking", time="14:30"))
+    assert "Reply 'yes' to confirm" in say(client, "14:30").json()["answer"]
 
 
 # --- Failures ---
