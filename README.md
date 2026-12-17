@@ -27,7 +27,6 @@ make install   # create the virtualenv and install dependencies
 make models    # pull qwen2.5:1.5b and nomic-embed-text
 make up        # start Qdrant and Redis
 make run       # start the API on http://localhost:8000
-make down      # stops and removes all containers
 ```
 
 Interactive API docs: http://localhost:8000/docs
@@ -70,6 +69,44 @@ curl -H "Content-Type: application/json" \
   http://localhost:8000/api/v1/chat
 ```
 
+**4. Look up or cancel a booking** (use the `booking_id` from the confirmation)
+
+```bash
+curl -H "Content-Type: application/json" \
+  -d '{"session_id": "demo", "message": "show booking id 1"}' \
+  http://localhost:8000/api/v1/chat
+
+curl -H "Content-Type: application/json" \
+  -d '{"session_id": "demo", "message": "cancel booking 1"}' \
+  http://localhost:8000/api/v1/chat
+```
+
+Bookings are scoped to the `session_id` that made them. Cancelling deletes the booking.
+
+## Reset stored data
+
+Nothing is cached inside the API process: documents live in Qdrant and SQLite, chat history and booking drafts in Redis, and confirmed bookings in SQLite. To start fresh, run the reset script. The API does not need a restart.
+
+```bash
+make reset-documents   # uploaded documents: Qdrant vectors + documents table
+make reset-chats       # all chat history and unfinished booking drafts (Redis)
+make reset-bookings    # confirmed interview bookings
+make reset-all         # all of the above
+```
+
+Or call it directly from `backend/`, where `--yes` skips the confirmation prompt:
+
+```bash
+uv run python -m app.reset --documents --chats --yes
+```
+
+It lists what it will delete and asks you to type `yes` first. Notes:
+
+- Only Redis keys starting with `chat:` are removed; it never flushes the whole Redis.
+- The Qdrant collection is dropped and recreated automatically on the next upload.
+- With the default `sqlite:///./app.db`, run it from `backend/` (the same place you start the server) so it targets the same database file.
+- This is deliberately a command-line tool and not an API endpoint: there is no authentication, so an endpoint like this would let anyone delete all data.
+
 ## Endpoints
 
 ### `POST /api/v1/documents`
@@ -86,7 +123,9 @@ curl -H "Content-Type: application/json" \
 
 ### `POST /api/v1/chat`
 
-JSON body: `{"session_id": "...", "message": "..."}`. Returns `session_id`, `answer`, `sources` and `booking_id` (set only on the turn that saves a booking).
+JSON body: `{"session_id": "...", "message": "..."}`. Returns `session_id`, `answer`, `sources` and `booking_id` (set when a booking is saved or looked up).
+
+A message is routed in this order: saved-booking lookups and cancellations (for example "show booking id 4", "cancel booking 4"), booking requests and drafts, greetings and "what can you do" questions, then document Q&A. Retrieved chunks scoring below `MIN_SCORE` are ignored, and if none remain the answer says nothing relevant was found and `sources` is empty.
 
 | Status | Meaning |
 |---|---|
@@ -97,7 +136,7 @@ JSON body: `{"session_id": "...", "message": "..."}`. Returns `session_id`, `ans
 ## Development
 
 ```bash
-make test     # 41 tests; no Docker or Ollama needed
+make test     # no Docker or Ollama needed
 make lint     # ruff + mypy (strict)
 make format
 ```
@@ -119,6 +158,7 @@ backend/
     repositories/      data access: Qdrant, document metadata, bookings
     infrastructure/    clients: embeddings, LLM, Redis memory, database engine
     main.py            FastAPI app and error handler
+    reset.py           command-line tool that clears documents, chats and bookings
   tests/
 docs/
   architecture.md         components and design decisions
@@ -134,6 +174,8 @@ Deliberate, to keep the assignment small:
 - All uploaded documents share one collection; uploading the same file twice stores it twice.
 - Booking does not check for slot conflicts, and uses the server's local time.
 - Booking is only considered when a message contains a word like *book*, *schedule* or *interview*, or a booking is already in progress.
+- Bookings can be looked up and cancelled only from the `session_id` that made them, and only by `booking id N` or "my booking/interview". There is no lookup by email.
+- `MIN_SCORE` (default 0.5) is a starting guess for `nomic-embed-text`. If real questions are answered with "couldn't find anything relevant", lower it; if unrelated questions still return sources, raise it.
 - A 1.5B model can misread dates, especially relative ones ("next Friday"). That is why the user confirms the details before anything is saved. `YYYY-MM-DD` is the most reliable input.
 - Concurrent messages on the same session are not locked.
 - Tables are created with `create_all`; there are no migrations.
