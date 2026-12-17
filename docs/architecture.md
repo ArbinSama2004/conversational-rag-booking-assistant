@@ -18,8 +18,8 @@ flowchart TD
     RAG --> LLM
     RAG --> VS
     VS --> Qdrant[(Qdrant)]
-    VS --> Embed["Ollama nomic-embed-text"]
-    LLM --> Qwen["Ollama qwen2.5:1.5b"]
+    VS --> Embed["Ollama qwen3-embedding:0.6b"]
+    LLM --> Qwen["Ollama qwen2.5:3b"]
     Memory --> Redis[(Redis)]
     DocRepo --> SQLite[(SQLite)]
     BookRepo --> SQLite
@@ -27,22 +27,22 @@ flowchart TD
 
 ## Layers
 
-| Layer | Folder | Knows about | Does not know about |
-|---|---|---|---|
-| API handling | `api/routes/` | HTTP, request/response models | Qdrant, Redis, prompts |
-| Data definitions | `schemas/`, `models/` | Field names and types | How data is used |
-| Business logic | `services/` | Workflow and rules | Routes, status-code handling |
-| Persistence | `repositories/`, `infrastructure/redis.py` | One datastore each | Business rules |
+| Layer            | Folder                                     | Knows about                   | Does not know about          |
+| ---------------- | ------------------------------------------ | ----------------------------- | ---------------------------- |
+| API handling     | `api/routes/`                              | HTTP, request/response models | Qdrant, Redis, prompts       |
+| Data definitions | `schemas/`, `models/`                      | Field names and types         | How data is used             |
+| Business logic   | `services/`                                | Workflow and rules            | Routes, status-code handling |
+| Persistence      | `repositories/`, `infrastructure/redis.py` | One datastore each            | Business rules               |
 
 ## Where data lives
 
-| Data | Store | Why |
-|---|---|---|
-| Chunk text + vectors | Qdrant | Similarity search. The text is kept in the point payload, so retrieval is one call. |
-| Document metadata | SQLite | Small, structured, permanent. |
-| Confirmed bookings | SQLite | Small, structured, permanent. |
-| Chat history | Redis list `chat:{session_id}:history` | Short-lived, read on every turn. Trimmed to 10 messages, expires after 1 hour. |
-| Booking in progress | Redis string `chat:{session_id}:booking` | Temporary by nature. Expires if the user walks away. |
+| Data                 | Store                                    | Why                                                                                 |
+| -------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------- |
+| Chunk text + vectors | Qdrant                                   | Similarity search. The text is kept in the point payload, so retrieval is one call. |
+| Document metadata    | SQLite                                   | Small, structured, permanent.                                                       |
+| Confirmed bookings   | SQLite                                   | Small, structured, permanent.                                                       |
+| Chat history         | Redis list `chat:{session_id}:history`   | Short-lived, read on every turn. Trimmed to 10 messages, expires after 1 hour.      |
+| Booking in progress  | Redis string `chat:{session_id}:booking` | Temporary by nature. Expires if the user walks away.                                |
 
 ## Key decisions
 

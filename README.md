@@ -7,16 +7,16 @@ Two REST APIs built with FastAPI:
 
 ## Stack
 
-| Concern | Choice |
-|---|---|
-| API | FastAPI |
-| LLM | Ollama `qwen2.5:1.5b` |
-| Embeddings | Ollama `nomic-embed-text:latest` (768 dimensions) |
+| Concern                       | Choice                                              |
+| ----------------------------- | --------------------------------------------------- |
+| API                           | FastAPI                                             |
+| LLM                           | Ollama `qwen2.5:3b`                                 |
+| Embeddings                    | Ollama `qwen3-embedding:0.6b` (768 dimensions)      |
 | Text splitting, model clients | LangChain (no chains; the RAG flow is hand-written) |
-| Vector DB | Qdrant |
-| Chat memory | Redis |
-| Metadata and bookings | SQLite + SQLAlchemy |
-| Tooling | uv, Makefile, Docker Compose, pytest, ruff, mypy |
+| Vector DB                     | Qdrant                                              |
+| Chat memory                   | Redis                                               |
+| Metadata and bookings         | SQLite + SQLAlchemy                                 |
+| Tooling                       | uv, Makefile, Docker Compose, pytest, ruff, mypy    |
 
 ## Setup
 
@@ -24,7 +24,7 @@ You need [uv](https://docs.astral.sh/uv/), Docker, [Ollama](https://ollama.com) 
 
 ```bash
 make install   # create the virtualenv and install dependencies
-make models    # pull qwen2.5:1.5b and nomic-embed-text
+make models    # pull qwen2.5:3b and qwen3-embedding:0.6b
 make up        # start Qdrant and Redis
 make run       # start the API on http://localhost:8000
 ```
@@ -110,13 +110,13 @@ It lists what it will delete and asks you to type `yes` first. Notes:
 
 `multipart/form-data` with `file` and optional `chunking_strategy` (default `recursive`).
 
-| Status | Meaning |
-|---|---|
-| 201 | Stored. Returns `id`, `filename`, `chunking_strategy`, `chunk_count`, `created_at` |
-| 413 | File larger than 10 MB |
-| 415 | Not a `.pdf` or `.txt` file |
-| 422 | No extractable text, corrupt PDF, non-UTF-8 text, or unknown strategy |
-| 503 | Ollama or Qdrant unavailable |
+| Status | Meaning                                                                            |
+| ------ | ---------------------------------------------------------------------------------- |
+| 201    | Stored. Returns `id`, `filename`, `chunking_strategy`, `chunk_count`, `created_at` |
+| 413    | File larger than 10 MB                                                             |
+| 415    | Not a `.pdf` or `.txt` file                                                        |
+| 422    | No extractable text, corrupt PDF, non-UTF-8 text, or unknown strategy              |
+| 503    | Ollama or Qdrant unavailable                                                       |
 
 ### `POST /api/v1/chat`
 
@@ -124,11 +124,11 @@ JSON body: `{"session_id": "...", "message": "..."}`. Returns `session_id`, `ans
 
 A message is routed in this order: saved-booking lookups and cancellations (for example "show booking id 4", "cancel booking 4"), booking requests and drafts, greetings and "what can you do" questions, then document Q&A. Retrieved chunks scoring below `MIN_SCORE` are ignored, and if none remain the answer says nothing relevant was found and `sources` is empty.
 
-| Status | Meaning |
-|---|---|
-| 200 | Answer, booking prompt, or booking confirmation |
-| 422 | Invalid request body |
-| 503 | Ollama, Qdrant or Redis unavailable |
+| Status | Meaning                                         |
+| ------ | ----------------------------------------------- |
+| 200    | Answer, booking prompt, or booking confirmation |
+| 422    | Invalid request body                            |
+| 503    | Ollama, Qdrant or Redis unavailable             |
 
 ## Development
 
@@ -170,7 +170,7 @@ Deliberate, to keep the assignment small:
 - No OCR, so scanned PDFs are rejected.
 - All uploaded documents share one collection; uploading the same file twice stores it twice.
 - Booking does not check for slot conflicts, and uses the server's local time.
-- Booking is only considered when a message contains a word like *book*, *schedule* or *interview*, or a booking is already in progress.
+- Booking is only considered when a message contains a word like _book_, _schedule_ or _interview_, or a booking is already in progress.
 - Bookings can be looked up and cancelled only from the `session_id` that made them, and only by `booking id N` or "my booking/interview". There is no lookup by email.
 - `MIN_SCORE` (default 0.5) is a starting guess for `nomic-embed-text`. If real questions are answered with "couldn't find anything relevant", lower it; if unrelated questions still return sources, raise it.
 - A 1.5B model can misread dates, especially relative ones ("next Friday"). That is why the user confirms the details before anything is saved. `YYYY-MM-DD` is the most reliable input.

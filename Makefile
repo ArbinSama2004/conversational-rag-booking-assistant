@@ -4,8 +4,8 @@ install:
 	cd backend && uv sync
 
 models:
-	ollama pull qwen2.5:1.5b
-	ollama pull nomic-embed-text:latest
+	ollama pull qwen2.5:3b
+	ollama pull qwen3-embedding:0.6b
 
 up:
 	docker compose up -d

@@ -33,6 +33,8 @@ def build_container(settings: Settings) -> Container:
         embeddings,
         settings.qdrant_collection,
         settings.embedding_dim,
+        settings.embedding_document_prefix,
+        settings.embedding_query_prefix,
     )
     redis = Redis.from_url(
         settings.redis_url, decode_responses=True, socket_timeout=5, socket_connect_timeout=5

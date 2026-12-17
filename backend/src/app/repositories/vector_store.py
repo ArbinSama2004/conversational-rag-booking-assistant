@@ -11,6 +11,7 @@ from app.core.exceptions import ServiceUnavailableError
 from app.schemas.chat import Source
 
 # nomic-embed-text is trained with these task prefixes; retrieval is worse without them.
+# Other embedding models want different ones, so both are settings (see .env.example).
 DOCUMENT_PREFIX = "search_document: "
 QUERY_PREFIX = "search_query: "
 
@@ -25,12 +26,27 @@ def _unavailable_as_503(service: str) -> Generator[None, None, None]:
 
 class VectorStore:
     def __init__(
-        self, client: QdrantClient, embeddings: Embeddings, collection: str, dim: int
+        self,
+        client: QdrantClient,
+        embeddings: Embeddings,
+        collection: str,
+        dim: int,
+        document_prefix: str = DOCUMENT_PREFIX,
+        query_prefix: str = QUERY_PREFIX,
     ) -> None:
         self._client = client
         self._embeddings = embeddings
         self._collection = collection
         self._dim = dim
+        self._document_prefix = document_prefix
+        self._query_prefix = query_prefix
+
+    def _check_dimension(self, vector: list[float]) -> None:
+        if len(vector) != self._dim:
+            raise ServiceUnavailableError(
+                f"The embedding model returns {len(vector)} dimensions but EMBEDDING_DIM is "
+                f"{self._dim}. Set EMBEDDING_DIM={len(vector)} in .env and restart."
+            )
 
     def _ensure_collection(self) -> None:
         with _unavailable_as_503("Qdrant"):
@@ -41,12 +57,21 @@ class VectorStore:
                         size=self._dim, distance=models.Distance.COSINE
                     ),
                 )
+                return
+            vectors = self._client.get_collection(self._collection).config.params.vectors
+        if isinstance(vectors, models.VectorParams) and vectors.size != self._dim:
+            raise ServiceUnavailableError(
+                f"Qdrant collection '{self._collection}' stores {vectors.size}-dimensional "
+                f"vectors but the embedding model uses {self._dim}. The embedding model was "
+                "changed: run 'make reset-documents' and upload your documents again."
+            )
 
     def add(self, document_id: str, filename: str, chunks: list[str]) -> None:
         with _unavailable_as_503("Ollama embedding"):
             vectors = self._embeddings.embed_documents(
-                [DOCUMENT_PREFIX + chunk for chunk in chunks]
+                [self._document_prefix + chunk for chunk in chunks]
             )
+        self._check_dimension(vectors[0])
         points = [
             models.PointStruct(
                 id=str(uuid.uuid4()),
@@ -66,7 +91,8 @@ class VectorStore:
 
     def search(self, query: str, limit: int) -> list[Source]:
         with _unavailable_as_503("Ollama embedding"):
-            vector = self._embeddings.embed_query(QUERY_PREFIX + query)
+            vector = self._embeddings.embed_query(self._query_prefix + query)
+        self._check_dimension(vector)
         self._ensure_collection()
         with _unavailable_as_503("Qdrant"):
             result = self._client.query_points(

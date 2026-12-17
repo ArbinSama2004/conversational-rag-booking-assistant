@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,9 +10,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
 
     ollama_base_url: str = "http://localhost:11434"
-    llm_model: str = "qwen2.5:1.5b"
-    embedding_model: str = "nomic-embed-text:latest"
+    llm_model: str = "qwen2.5:3b"
+    embedding_model: str = "qwen3-embedding:0.6b"
     embedding_dim: int = 768
+    # Task prefixes added to text before embedding. These are the nomic-embed-text ones;
+    # other models need different values (see .env.example).
+    embedding_document_prefix: str = "search_document: "
+    embedding_query_prefix: str = "search_query: "
     ollama_timeout: float = 120.0
 
     qdrant_url: str = "http://localhost:6333"
@@ -29,6 +34,12 @@ class Settings(BaseSettings):
     # Cosine score below which a retrieved chunk is ignored. Tune against your own documents.
     min_score: float = 0.5
     max_file_size_mb: int = 10
+
+    @field_validator("embedding_document_prefix", "embedding_query_prefix")
+    @classmethod
+    def _expand_newlines(cls, value: str) -> str:
+        """A .env value is one line, so let it spell a line break as \\n."""
+        return value.replace("\\n", "\n")
 
 
 @lru_cache
