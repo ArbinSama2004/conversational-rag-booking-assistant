@@ -37,6 +37,10 @@ UNSUPPORTED_REPLY = "I can only book interviews or answer questions about your d
 _SAVED_COMMAND = r"\b(?:cancel|when|what|which|show|check|status|details?)\b"
 BOOKING_ID = re.compile(r"\bbooking\s*(?:id|no\.?|number)?\s*[:#]?\s*(\d+)\b", re.IGNORECASE)
 SAVED_COMMAND = re.compile(_SAVED_COMMAND, re.IGNORECASE)
+# "booking id 5" is unambiguous, so it needs no command word ("can you provide info on ...").
+EXPLICIT_BOOKING_ID = re.compile(
+    r"\bbooking\s*(?:id|no\.?|number|#)\s*[:#]?\s*(\d+)\b", re.IGNORECASE
+)
 CANCEL_REQUEST = re.compile(r"\bcancel\b", re.IGNORECASE)
 # Anchored to a question word, so "book my interview for Friday" is still a new booking.
 BOOKING_LOOKUP = re.compile(
@@ -193,8 +197,10 @@ class BookingService:
     ) -> BookingReply | None:
         """Look up or cancel a booking that was already confirmed. Return None if not about one."""
         wants_cancel = bool(CANCEL_REQUEST.search(message))
-        match = BOOKING_ID.search(message)
-        if match and SAVED_COMMAND.search(message):
+        match = EXPLICIT_BOOKING_ID.search(message)
+        if match is None and SAVED_COMMAND.search(message):
+            match = BOOKING_ID.search(message)
+        if match:
             booking_id = int(match.group(1))
             booking = booking_repository.get_booking(self._engine, session_id, booking_id)
             if booking is None:

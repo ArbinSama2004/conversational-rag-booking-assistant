@@ -273,7 +273,6 @@ def test_unsupported_requests_do_not_touch_booking(
     "message",
     [
         "What does the book say about Python?",
-        "booking ID 3",
         "How many interview rounds are there?",
     ],
 )
@@ -314,7 +313,6 @@ def test_real_times_are_recognized(message: str) -> None:
     ("message", "extraction"),
     [
         ("Tell me about the leave policy", BookingExtraction(intent="booking")),
-        ("booking ID 3", BookingExtraction(intent="booking", date=FUTURE.isoformat())),
         (
             "Is the office in Kathmandu open on Friday?",
             BookingExtraction(intent="question", name="Kathmandu", date=FUTURE.isoformat()),
@@ -369,6 +367,8 @@ def book_and_confirm(client: TestClient, llm: FakeLLM) -> int:
         "when was my interview booked Booking ID: {id}.",
         "What are the details of booking {id}?",
         "show booking id {id}",
+        "can you provide information on booking id {id}",
+        "booking ID {id}",
     ],
 )
 def test_saved_booking_can_be_looked_up_by_id(
