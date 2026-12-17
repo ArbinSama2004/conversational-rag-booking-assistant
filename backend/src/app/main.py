@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.dependencies import build_container
 from app.api.routes import chat, documents
@@ -19,6 +19,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(title="RAG Backend", version="0.1.0", lifespan=lifespan)
 app.include_router(documents.router)
 app.include_router(chat.router)
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    """Send anyone who opens the bare URL to the interactive API docs."""
+    return RedirectResponse(url="/docs")
 
 
 @app.exception_handler(AppError)

@@ -29,12 +29,9 @@ make up        # start Qdrant and Redis
 make run       # start the API on http://localhost:8000
 ```
 
-Interactive API docs: http://localhost:8000/docs
+Interactive API docs: http://localhost:8000/docs (opening http://localhost:8000/ redirects there)
 
 Configuration is optional. To change a default, copy `.env.example` to `.env`.
-```bash
-cp .env.example .env
-```
 
 ## Try it
 
