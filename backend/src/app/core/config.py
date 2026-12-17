@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     llm_model: str = "qwen2.5:3b"
     embedding_model: str = "qwen3-embedding:0.6b"
     embedding_dim: int = 768
+    # Context window Ollama allocates for the embedding model. Without this, qwen3-embedding
+    # loads with its 32k maximum and reserves several GB for the KV cache. A chunk of
+    # CHUNK_SIZE characters is only a few hundred tokens, so 4096 is plenty.
+    embedding_num_ctx: int = 4096
     # Task prefixes added to text before embedding. These are the nomic-embed-text ones;
     # other models need different values (see .env.example).
     embedding_document_prefix: str = "search_document: "

@@ -33,6 +33,8 @@ Interactive API docs: http://localhost:8000/docs (opening http://localhost:8000/
 
 Configuration is optional. To change a default, copy `.env.example` to `.env`.
 
+The embedding model runs with a 4096-token context window (`EMBEDDING_NUM_CTX`). Left unset, `qwen3-embedding:0.6b` loads at its 32k maximum and Ollama reserves about 6 GB for it; with 4096 it needs well under 1 GB. Check with `ollama ps`. If you raise `CHUNK_SIZE` a lot, raise this too.
+
 ## Try it
 
 **1. Upload a document** (`chunking_strategy` is `fixed` or `recursive`)
