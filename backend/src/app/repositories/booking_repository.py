@@ -1,6 +1,6 @@
 """Persistence operations for bookings."""
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.models.booking import Booking
@@ -39,3 +39,12 @@ def delete_booking(engine: Engine, session_id: str, booking_id: int) -> bool:
         session.delete(booking)
         session.commit()
         return True
+
+
+def find_by_email(engine: Engine, email: str) -> Booking | None:
+    """Return the earliest booking made with this email in any session, ignoring letter case."""
+    with Session(engine) as session:
+        statement = (
+            select(Booking).where(func.lower(Booking.email) == email.lower()).order_by(Booking.id)
+        )
+        return session.scalars(statement).first()

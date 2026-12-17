@@ -80,7 +80,9 @@ curl -H "Content-Type: application/json" \
   http://localhost:8000/api/v1/chat
 ```
 
-Bookings are scoped to the `session_id` that made them. Cancelling deletes the booking.
+You can also ask for several at once (`show booking id 1 2 and 3`, `tell me about all the bookings`, `cancel booking id 1 and 3`).
+
+Bookings are scoped to the `session_id` that made them. Cancelling deletes the booking. Each email can have one booking: booking again with the same email (in any session) is refused and the existing Booking ID is shown. Cancel the booking first to reuse the email.
 
 ## Reset stored data
 
@@ -175,6 +177,6 @@ Deliberate, to keep the assignment small:
 - Booking is only considered when a message contains a word like _book_, _schedule_ or _interview_, or a booking is already in progress.
 - Bookings can be looked up and cancelled only from the `session_id` that made them, and only by `booking id N` or "my booking/interview". There is no lookup by email.
 - `MIN_SCORE` (default 0.5) is a starting guess for `nomic-embed-text`. If real questions are answered with "couldn't find anything relevant", lower it; if unrelated questions still return sources, raise it.
-- A small model (`qwen2.5:3b`) can misread dates, especially relative ones ("next Friday"). That is why the user confirms the details before anything is saved. `YYYY-MM-DD` is the most reliable input.
+- The name, email, date and time are read from the message by code first (`tomorrow`, `friday`, `20 dec 2026`, `10pm`, `22:00`, `YYYY-MM-DD`); the LLM is only a fallback, and it can misread other phrasings such as "next week". That is why the user confirms the details before anything is saved. Numeric dates like `10/12/2026` are left to the LLM.
 - Concurrent messages on the same session are not locked.
 - Tables are created with `create_all`; there are no migrations.
