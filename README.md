@@ -33,6 +33,9 @@ make down      # stops and removes all containers
 Interactive API docs: http://localhost:8000/docs
 
 Configuration is optional. To change a default, copy `.env.example` to `.env`.
+```bash
+cp .env.example .env
+```
 
 ## Try it
 
